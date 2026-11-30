@@ -39,7 +39,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../context/FeedbackContext';
-import { addSongToSetlist, createSetlist, deleteSetlist, renameSetlist, setSetlistSongs, setSongStatus } from '../db/bandActions';
+import { addSongsToSetlist, addSongToSetlist, createSetlistWithSongs, deleteSetlist, renameSetlist, setSetlistSongs, setSongStatus } from '../db/bandActions';
 import { db, describeError, SONG_STATUSES, type Setlist, type Song, type SongStatus } from '../db/schema';
 import { groupByStatus, reorderWithinGroup, resolveSongs, STATUS_LABEL, STATUS_SHORT } from '../lib/setlist';
 import { formatTotalDuration, sumDurations } from '../lib/time';
@@ -408,6 +408,15 @@ function AddSongsModal({ setlist, songs, onClose }: { setlist: Setlist; songs: S
     }
   };
 
+  const addAll = async () => {
+    try {
+      await addSongsToSetlist(setlist.id, candidates.map((song) => song.id), addAs);
+      toast(`${candidates.length} ${candidates.length === 1 ? 'Song' : 'Songs'} als „${STATUS_LABEL[addAs]}“ hinzugefügt.`);
+    } catch (error) {
+      toast(describeError(error), 'error');
+    }
+  };
+
   return (
     <Modal title="Songs hinzufügen" subtitle={setlist.name} onClose={onClose}>
       <div className="flex min-h-full flex-col gap-3 p-5">
@@ -445,6 +454,11 @@ function AddSongsModal({ setlist, songs, onClose }: { setlist: Setlist; songs: S
             aria-label="Songs durchsuchen"
           />
         </div>
+        {candidates.length > 1 && (
+          <Button icon={Plus} onClick={addAll} className="self-start">
+            {term ? `Alle ${candidates.length} Treffer hinzufügen` : `Alle ${candidates.length} Songs hinzufügen`}
+          </Button>
+        )}
         {candidates.length === 0 && (
           <p className="py-8 text-center text-sm text-stage-muted">
             {songs.length === 0 ? 'Lege zuerst im Bereich „Songs & PDFs“ einen Song an.' : 'Keine weiteren Songs verfügbar.'}
@@ -595,6 +609,7 @@ export function SetlistBuilder({ onStartStage, onStartLive }: { onStartStage: (s
   const songs = useLiveQuery(() => db.songs.toArray(), []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
+  const [withAllSongs, setWithAllSongs] = useState(false);
 
   const songsById = useMemo(() => new Map((songs ?? []).map((song) => [song.id, song])), [songs]);
 
@@ -608,8 +623,10 @@ export function SetlistBuilder({ onStartStage, onStartLive }: { onStartStage: (s
     const name = newName?.trim();
     if (!name) return;
     try {
-      setSelectedId(await createSetlist(name));
+      const songIds = withAllSongs ? [...songs].sort((a, b) => a.title.localeCompare(b.title, 'de')).map((song) => song.id) : [];
+      setSelectedId(await createSetlistWithSongs(name, songIds));
       setNewName(null);
+      setWithAllSongs(false);
     } catch (error) {
       toast(describeError(error), 'error');
     }
@@ -631,16 +648,28 @@ export function SetlistBuilder({ onStartStage, onStartLive }: { onStartStage: (s
       />
 
       {isAdmin && newName !== null && (
-        <form onSubmit={create} className="card mb-4 flex gap-2 p-3">
-          <input className="field" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Name, z. B. Acoustic Set" aria-label="Name der neuen Setlist" autoFocus />
-          <IconButton icon={Check} label="Setlist anlegen" variant="primary" type="submit" disabled={!newName.trim()} />
-          <IconButton icon={X} label="Abbrechen" onClick={() => setNewName(null)} />
+        <form onSubmit={create} className="card mb-4 p-3">
+          <div className="flex gap-2">
+            <input className="field" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Name, z. B. Sommerfest 2027" aria-label="Name der neuen Setlist" autoFocus />
+            <IconButton icon={Check} label="Setlist anlegen" variant="primary" type="submit" disabled={!newName.trim()} />
+            <IconButton icon={X} label="Abbrechen" onClick={() => setNewName(null)} />
+          </div>
+          {songs.length > 0 && (
+            <label className="mt-2 flex min-h-touch cursor-pointer items-center gap-3 px-1 text-[15px]">
+              <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--c-brand))]" checked={withAllSongs} onChange={(event) => setWithAllSongs(event.target.checked)} />
+              Gleich alle {songs.length} Songs übernehmen (danach sortieren und aussortieren)
+            </label>
+          )}
         </form>
       )}
 
       {sorted.length === 0 ? (
         <EmptyState icon={ListMusic} title="Noch keine Setlists">
-          {isAdmin ? 'Erstelle mit „Neue Setlist“ die erste Setlist.' : 'Lade im Bereich „Daten-Sync“ den aktuellen Band-Stand.'}
+          {isAdmin
+            ? songs.length === 0
+              ? 'Lege zuerst unter „Songs“ dein Repertoire an – dann erstellst du hier mit „Neue Setlist“ den Ablauf.'
+              : 'Erstelle mit „Neue Setlist“ die erste Setlist – auf Wunsch gleich mit allen Songs.'
+            : 'Öffne unter „Band & Sync“ die Band-Datei, die du von deiner Band bekommen hast.'}
         </EmptyState>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-6">

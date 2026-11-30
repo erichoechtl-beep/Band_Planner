@@ -9,6 +9,7 @@ import {
   BAND_DATA_FILE_NAME,
   buildBandDataFile,
   db,
+  DEFAULT_SYNC_URL,
   describeError,
   fetchBandDataFromServer,
   getBandStatus,
@@ -16,13 +17,12 @@ import {
   parseBandDataText,
   type BandDataFile,
 } from '../db/schema';
+import { useBandProfile } from '../lib/bandProfile';
 import { downloadBlob, formatBytes } from '../lib/files';
 import { formatDateTime } from '../lib/time';
+import { BandSettings } from './BandSettings';
 import { ConnectionStatus } from './Header';
 import { Button, InfoNote, PageHeader } from './ui';
-
-/** Öffnet auf GitHub das Hochladen direkt in den public/-Ordner; eine gleichnamige Datei wird ersetzt. */
-const GITHUB_UPLOAD_URL = 'https://github.com/erichoechtl-beep/Band_Planner/upload/main/public';
 
 type Busy = 'export' | 'share' | 'server' | 'file' | null;
 
@@ -78,6 +78,8 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
 export function DataSync() {
   const { isAdmin, isOnline } = useAdmin();
   const { confirm } = useFeedback();
+  const profile = useBandProfile();
+  const syncSource = profile.syncUrl || DEFAULT_SYNC_URL;
   const status = useLiveQuery(getBandStatus, []);
   const counts = useLiveQuery(async () => ({
     songs: await db.songs.count(),
@@ -155,7 +157,7 @@ export function DataSync() {
         setResult({ tone: 'info', message: 'Abgebrochen – es wurde nichts geändert.' });
         return;
       }
-      await applyBandData(file, 'GitHub-Sync');
+      await applyBandData(file, 'Online-Sync');
       setResult({ tone: 'success', message: `Band-Stand vom ${formatDateTime(file.lastUpdated)} geladen: ${summarize(file)}. Deine Notizen sind unverändert.` });
     } catch (error) {
       setResult({ tone: 'error', message: describeError(error) });
@@ -190,8 +192,9 @@ export function DataSync() {
 
   return (
     <section>
-      <PageHeader title="Daten-Sync" description="Den aktuellen Band-Stand laden, importieren oder als Admin verteilen." />
+      <PageHeader title="Band & Sync" description="Steckbrief der Band und der gemeinsame Band-Stand: laden, öffnen oder als Admin verteilen." />
       <ConnectionStatus />
+      <BandSettings />
 
       <div className="card mb-4 p-4 sm:p-5">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
@@ -216,11 +219,12 @@ export function DataSync() {
       )}
 
       <div className="card mb-4 divide-y divide-stage-line">
+        {syncSource && (
         <SyncRow
           icon={CloudDownload}
           tone="green"
-          title="Aktuellen Band-Stand vom Server laden (GitHub-Sync)"
-          description="Jedes Gerät prüft automatisch beim Öffnen, beim Zurückkehren in die App und alle paar Minuten, ob ein neuer Stand auf GitHub liegt. Mit dem Knopf geht es sofort."
+          title="Aktuellen Band-Stand online laden"
+          description="Jedes Gerät prüft automatisch beim Öffnen, beim Zurückkehren in die App und alle paar Minuten, ob ein neuer Stand online liegt. Mit dem Knopf geht es sofort."
           hint={!isOnline && <p className="mt-2 text-sm font-medium text-warn">Du bist offline – für den Server-Sync wird eine Internetverbindung benötigt.</p>}
           actions={
             <Button variant="primary" icon={busy === 'server' ? Loader2 : CloudDownload} disabled={busy !== null} onClick={syncFromServer}>
@@ -228,12 +232,13 @@ export function DataSync() {
             </Button>
           }
         />
+        )}
 
         <SyncRow
           icon={FileUp}
           tone="cyan"
-          title="Band-Daten aus Datei importieren (JSON)"
-          description="Für eine per WhatsApp oder AirDrop empfangene band-data.json. Funktioniert auch offline."
+          title="Band-Datei öffnen (band-data.json)"
+          description="Für eine per WhatsApp, E-Mail oder AirDrop empfangene band-data.json. Funktioniert auch offline."
           actions={
             <>
               <input
@@ -255,29 +260,39 @@ export function DataSync() {
           <SyncRow
             icon={Download}
             tone="neutral"
-            title="Band-Daten exportieren (band-data.json)"
-            description="Enthält Songs, Setlists, Bandnamen und Moodboard inklusive aller PDFs und Bilder."
+            title="Band-Stand mit der Band teilen (band-data.json)"
+            description="Enthält Steckbrief, Songs, Setlists, Termine und Dokumente inklusive aller PDFs und Bilder."
             hint={
-              <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-stage-muted">
-                <li>„Band-Daten exportieren“ antippen – die Datei band-data.json wird gespeichert.</li>
-                <li>„Auf GitHub hochladen“ öffnen, die Datei hineinziehen bzw. auswählen.</li>
-                <li>Unten „Commit changes“ drücken. Nach etwa einer Minute holen sich alle Geräte den neuen Stand.</li>
-              </ol>
+              profile.publishUrl ? (
+                <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-stage-muted">
+                  <li>„Band-Daten exportieren“ antippen – die Datei band-data.json wird gespeichert.</li>
+                  <li>„Online hochladen“ öffnen und die Datei hineinziehen bzw. auswählen (bei GitHub danach „Commit changes“).</li>
+                  <li>Nach etwa einer Minute holen sich alle Geräte den neuen Stand automatisch.</li>
+                </ol>
+              ) : (
+                <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-stage-muted">
+                  <li>„Teilen“ antippen (oder exportieren) und die Datei in die Band-Gruppe schicken.</li>
+                  <li>Alle anderen öffnen die App und wählen „Band-Datei öffnen“.</li>
+                  <li>Fertig – ab dann hat jedes Gerät den Stand auch offline.</li>
+                </ol>
+              )
             }
             actions={
               <>
                 <Button variant="accent" icon={busy === 'export' ? Loader2 : Download} disabled={busy !== null} onClick={() => exportData('download')}>
                   Band-Daten exportieren
                 </Button>
+                {profile.publishUrl && (
                 <a
-                  href={GITHUB_UPLOAD_URL}
+                  href={profile.publishUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex min-h-touch items-center justify-center gap-2 rounded-lg border border-stage-line bg-stage-raised px-4 py-2 text-[15px] font-medium text-stage-text transition-colors hover:border-stage-strong hover:bg-stage-hover"
                 >
                   <CloudUpload className="h-[18px] w-[18px] shrink-0" strokeWidth={2.25} aria-hidden />
-                  Auf GitHub hochladen
+                  Online hochladen
                 </a>
+                )}
                 {canShareFiles && (
                   <Button icon={busy === 'share' ? Loader2 : Share2} disabled={busy !== null} onClick={() => exportData('share')}>
                     Teilen (z. B. WhatsApp)

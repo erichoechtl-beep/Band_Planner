@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useState } from 'react';
 import { AutoSyncBanner, useAutoSync } from './components/AutoSync';
 import { DataSync } from './components/DataSync';
@@ -9,6 +10,15 @@ import { SetlistBuilder } from './components/SetlistBuilder';
 import { SongManager } from './components/SongManager';
 import { LiveView } from './components/LiveView';
 import { StageView } from './components/StageView';
+import { Onboarding, StartupSplash } from './components/Onboarding';
+import { db, getBandProfile } from './db/schema';
+import { appTitle } from './lib/bandProfile';
+
+/** Eine völlig leere App (kein Steckbrief, keine Songs, keine Setlists) braucht die Ersteinrichtung. */
+async function needsSetup(): Promise<{ needed: boolean; title: string }> {
+  const [profile, songs, setlists] = await Promise.all([getBandProfile(), db.songs.count(), db.setlists.count()]);
+  return { needed: !profile.name && songs === 0 && setlists === 0, title: appTitle(profile) };
+}
 
 /** buehne = Probeansicht, live = Live-Ansicht (nur Leadsheets) */
 type ViewMode = 'buehne' | 'live';
@@ -38,6 +48,11 @@ export default function App() {
   // Läuft unabhängig von der Ansicht, damit jedes Gerät neue Band-Stände sofort erhält.
   const autoSync = useAutoSync();
   const [lastTab, setLastTab] = useState<TabId>(route.kind === 'tab' ? route.tab : 'start');
+  const setupState = useLiveQuery(needsSetup, []);
+
+  useEffect(() => {
+    if (setupState) document.title = setupState.title;
+  }, [setupState]);
 
   useEffect(() => {
     const update = () => {
@@ -66,6 +81,10 @@ export default function App() {
   const handleStageIndex = useCallback((setlistId: string, index: number, mode: ViewMode = 'buehne') => {
     window.history.replaceState(null, '', stageHash(setlistId, index, mode));
   }, []);
+
+  // Erst nachsehen, ob online schon ein Band-Stand bereitliegt (eigene Instanz), dann ggf. einrichten.
+  if (!setupState || (setupState.needed && !autoSync.checked)) return <StartupSplash />;
+  if (setupState.needed) return <Onboarding />;
 
   if (route.kind === 'stage' && route.mode === 'live') {
     const { setlistId, index } = route;

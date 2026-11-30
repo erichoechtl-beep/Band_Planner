@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { ReactNode } from 'react';
-import { ArrowRight, CalendarDays, Clock, ExternalLink, FileText, FolderOpen, Headphones, ListMusic, MapPin, MonitorPlay, Music, Play, RefreshCw, WifiOff } from 'lucide-react';
-import { SPOTIFY_PLAYLIST_ID } from '../config';
+import { useState, type ReactNode } from 'react';
+import { ArrowRight, CalendarDays, CheckCircle2, Circle, Clock, Rocket, X, ExternalLink, FileText, FolderOpen, Headphones, ListMusic, MapPin, MonitorPlay, Music, Play, RefreshCw, WifiOff } from 'lucide-react';
+import { spotifyPlaylistId, useBandProfile } from '../lib/bandProfile';
 import { useAdmin } from '../context/AdminContext';
-import { db, type Rehearsal } from '../db/schema';
+import { db, DEFAULT_SYNC_URL, type Rehearsal } from '../db/schema';
 import { fmtLong, keyToDate, relativeLabel, todayKey } from '../lib/dates';
 import { eventTitle, KIND_STYLE, nextPhrase } from '../lib/events';
 import { groupByStatus, resolveSongs } from '../lib/setlist';
@@ -79,8 +79,9 @@ function StaffArt({ className = '' }: { className?: string }) {
 /** Eingebetteter Spotify-Player der Band-Playlist. Braucht Internet; offline erscheint ein Hinweis. */
 function SpotifyPlaylist() {
   const { isOnline } = useAdmin();
-  if (!SPOTIFY_PLAYLIST_ID) return null;
-  const openUrl = `https://open.spotify.com/playlist/${SPOTIFY_PLAYLIST_ID}`;
+  const playlistId = spotifyPlaylistId(useBandProfile().spotifyPlaylist);
+  if (!playlistId) return null;
+  const openUrl = `https://open.spotify.com/playlist/${playlistId}`;
   return (
     <section aria-label="Spotify-Playlist" className="card p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -100,7 +101,7 @@ function SpotifyPlaylist() {
       {isOnline ? (
         <iframe
           title="Spotify-Playlist der Band"
-          src={`https://open.spotify.com/embed/playlist/${SPOTIFY_PLAYLIST_ID}?utm_source=generator`}
+          src={`https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator`}
           className="block h-[352px] w-full rounded-xl border-0"
           allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
           loading="lazy"
@@ -137,8 +138,85 @@ function CardTitle({ icon: Icon, children, action }: { icon: typeof Music; child
   );
 }
 
+const CHECKLIST_KEY = 'band-planner:erste-schritte-ausgeblendet';
+
+interface ChecklistStep {
+  done: boolean;
+  title: string;
+  hint: string;
+  action: string;
+  tab: TabId;
+}
+
+/** „Erste Schritte“ für den Admin, bis die Band startklar ist. Lässt sich ausblenden. */
+function GettingStarted({ steps, onNavigate }: { steps: ChecklistStep[]; onNavigate: (tab: TabId) => void }) {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(CHECKLIST_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const doneCount = steps.filter((step) => step.done).length;
+  if (hidden || doneCount === steps.length) return null;
+  const next = steps.find((step) => !step.done);
+
+  const hide = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem(CHECKLIST_KEY, '1');
+    } catch {
+      // Ohne localStorage bleibt die Liste nur bis zum nächsten Start ausgeblendet.
+    }
+  };
+
+  return (
+    <section aria-label="Erste Schritte" className="card p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="flex items-center gap-2 text-lg font-semibold">
+            <Rocket className="h-5 w-5 text-brand" aria-hidden />
+            Erste Schritte
+          </h3>
+          <p className="text-sm text-stage-muted">
+            {doneCount} von {steps.length} erledigt – danach ist deine Band startklar für Probe und Bühne.
+          </p>
+        </div>
+        <button type="button" onClick={hide} aria-label="Erste Schritte ausblenden" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg text-stage-muted hover:bg-stage-raised hover:text-stage-text">
+          <X className="h-5 w-5" aria-hidden />
+        </button>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-stage-raised" aria-hidden>
+        <span className="block h-full rounded-full bg-brand transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+      </div>
+      <ol className="mt-4 grid gap-1">
+        {steps.map((step) => {
+          const isNext = step === next;
+          return (
+            <li key={step.title} className={`flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl px-3 py-2.5 sm:flex-nowrap sm:items-center ${isNext ? 'bg-brand/[0.07]' : ''}`}>
+              {step.done ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-ok sm:mt-0" aria-label="erledigt" /> : <Circle className="mt-0.5 h-5 w-5 shrink-0 text-stage-subtle sm:mt-0" aria-label="offen" />}
+              <span className="min-w-0 flex-1">
+                <span className={`block font-medium ${step.done ? 'text-stage-muted line-through decoration-stage-subtle' : ''}`}>{step.title}</span>
+                {!step.done && <span className="block text-sm text-stage-muted">{step.hint}</span>}
+              </span>
+              {!step.done && (
+                // Handy: Knopf unter dem Text (eingerückt), ab Tablet rechts daneben
+                <Button variant={isNext ? 'primary' : 'secondary'} onClick={() => onNavigate(step.tab)} className="ml-8 shrink-0 sm:ml-0">
+                  {step.action}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 export function Home({ onNavigate, onStartStage, onStartLive }: HomeProps) {
   const { isAdmin } = useAdmin();
+  const profile = useBandProfile();
+  const autoUpdates = Boolean(profile.syncUrl || DEFAULT_SYNC_URL);
   const data = useLiveQuery(async () => {
     const [rehearsals, setlists, songs, documents, meta] = await Promise.all([
       db.rehearsals.toArray(),
@@ -164,6 +242,19 @@ export function Home({ onNavigate, onStartStage, onStartLive }: HomeProps) {
   const leadsheets = data.songs.filter((song) => song.pdfName).length;
   const updatedAt = data.meta.find((entry) => entry.key === 'bandDataUpdatedAt')?.value;
   const canStart = groups !== null && groups.fix.length + groups.offen.length > 0;
+  const steps: ChecklistStep[] = [
+    { done: data.songs.length > 0, title: 'Songs anlegen', hint: 'Am schnellsten: Songliste einfügen – eine Zeile pro Song.', action: 'Zu den Songs', tab: 'songs' },
+    { done: leadsheets > 0, title: 'Leadsheets hochladen', hint: 'Mehrere PDFs oder Fotos auf einmal – die App ordnet sie den Songs zu.', action: 'Hochladen', tab: 'songs' },
+    { done: data.setlists.some((entry) => entry.songIds.length > 0), title: 'Setlist bauen', hint: 'Reihenfolge per Ziehen, Status fix oder in Abklärung.', action: 'Zur Setlist', tab: 'setlists' },
+    { done: data.rehearsals.length > 0, title: 'Nächsten Termin eintragen', hint: 'Probe oder Konzert – erscheint hier auf der Startseite.', action: 'Termine', tab: 'termine' },
+    {
+      done: data.meta.some((entry) => entry.key === 'lastExportedAt' && entry.value),
+      title: 'Mit der Band teilen',
+      hint: 'Band-Stand als Datei verschicken – alle haben ihn dann auch offline.',
+      action: 'Teilen',
+      tab: 'sync',
+    },
+  ];
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -198,6 +289,8 @@ export function Home({ onNavigate, onStartStage, onStartLive }: HomeProps) {
           </div>
         </div>
       </section>
+
+      {isAdmin && <GettingStarted steps={steps} onNavigate={onNavigate} />}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {/* Nächster Termin */}
@@ -308,7 +401,7 @@ export function Home({ onNavigate, onStartStage, onStartLive }: HomeProps) {
           >
             <RefreshCw className="h-4 w-4 shrink-0" aria-hidden />
             <span>
-              Band-Stand vom <span className="font-medium text-stage-text">{formatDateTime(typeof updatedAt === 'string' ? updatedAt : null)}</span> · wird automatisch aktualisiert
+              Band-Stand vom <span className="font-medium text-stage-text">{formatDateTime(typeof updatedAt === 'string' ? updatedAt : null)}</span> · {autoUpdates ? 'wird automatisch aktualisiert' : 'teilen unter „Band & Sync“'}
             </span>
           </button>
         </article>

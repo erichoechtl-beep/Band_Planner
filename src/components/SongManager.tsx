@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronRight, Drum, FileText, Guitar, Loader2, MicVocal, Music, Pencil, Plus, Save, Search, Trash2, Upload, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Drum, FileStack, FileText, Guitar, ListPlus, Loader2, MicVocal, Music, Pencil, Plus, Save, Search, Trash2, Upload, type LucideIcon } from 'lucide-react';
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { VOCALISTS } from '../config';
+import { useBandProfile } from '../lib/bandProfile';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { deleteSong, saveSong, type PdfChange } from '../db/bandActions';
@@ -11,6 +11,7 @@ import { imagesToPdf, isImageFile } from '../lib/imagesToPdf';
 import { isValidDuration } from '../lib/time';
 import { transposeSong } from '../lib/transpose';
 import { PdfViewer } from './PdfViewer';
+import { BulkSheetsModal, BulkSongsModal } from './QuickAdd';
 import { SongNotes } from './SongNotes';
 import { TransposeTool } from './TransposeTool';
 import { Badge, Button, EmptyState, IconButton, Modal, PageHeader, Stat, StructureFlow } from './ui';
@@ -130,6 +131,7 @@ const nameAfter = (change: PdfChange, previous: string | null) => (change.kind =
 
 function SongEditor({ song, onClose }: { song: Song | null; onClose: () => void }) {
   const { toast } = useFeedback();
+  const { singers } = useBandProfile();
   const [form, setForm] = useState<FormState>(() => toFormState(song));
   const [pdfChange, setPdfChange] = useState<PdfChange>({ kind: 'keep' });
   const [drumChange, setDrumChange] = useState<PdfChange>({ kind: 'keep' });
@@ -241,14 +243,18 @@ function SongEditor({ song, onClose }: { song: Song | null; onClose: () => void 
               <label className="field-label" htmlFor="song-lead">
                 Lead Vocals
               </label>
-              <select id="song-lead" className="field" value={form.leadVocals} onChange={(event) => setForm((current) => ({ ...current, leadVocals: event.target.value }))}>
-                <option value="">– keine Angabe –</option>
-                {[...VOCALISTS, ...(form.leadVocals && !(VOCALISTS as readonly string[]).includes(form.leadVocals) ? [form.leadVocals] : [])].map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+              {singers.length > 0 ? (
+                <select id="song-lead" className="field" value={form.leadVocals} onChange={(event) => setForm((current) => ({ ...current, leadVocals: event.target.value }))}>
+                  <option value="">– keine Angabe –</option>
+                  {[...singers, ...(form.leadVocals && !singers.includes(form.leadVocals) ? [form.leadVocals] : [])].map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="song-lead" className="field" value={form.leadVocals} onChange={update('leadVocals')} placeholder="Name" title="Feste Auswahl: Sänger:innen unter „Band & Sync“ eintragen" />
+              )}
             </div>
             <div>
               <label className="field-label" htmlFor="song-duration">
@@ -431,6 +437,7 @@ export function SongManager() {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ song: Song | null } | null>(null);
+  const [bulk, setBulk] = useState<'songs' | 'sheets' | null>(null);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('de');
@@ -454,16 +461,41 @@ export function SongManager() {
         description={songs.length > 0 ? `${songs.length} Songs im Repertoire · ${pdfCount} Leadsheets · ${bassCount} Bass · ${drumCount} Drums` : 'Repertoire mit Tonart, Tempo, Ablauf und Leadsheets.'}
         action={
           isAdmin && (
-            <Button variant="primary" icon={Plus} onClick={() => setEditor({ song: null })}>
-              Neuer Song
-            </Button>
+            <>
+              <Button icon={ListPlus} onClick={() => setBulk('songs')}>
+                Liste einfügen
+              </Button>
+              <Button icon={FileStack} onClick={() => setBulk('sheets')}>
+                Sheets hochladen
+              </Button>
+              <Button variant="primary" icon={Plus} onClick={() => setEditor({ song: null })}>
+                Neuer Song
+              </Button>
+            </>
           )
         }
       />
 
       {songs.length === 0 ? (
         <EmptyState icon={Music} title="Noch keine Songs">
-          {isAdmin ? 'Lege mit „Neuer Song“ den ersten Song an.' : 'Lade im Bereich „Daten-Sync“ den aktuellen Band-Stand.'}
+          {isAdmin ? (
+            <>
+              <p>So geht es am schnellsten:</p>
+              <div className="mt-4 grid gap-2 text-left">
+                <Button icon={ListPlus} onClick={() => setBulk('songs')}>
+                  Songliste einfügen (eine Zeile pro Song)
+                </Button>
+                <Button icon={FileStack} onClick={() => setBulk('sheets')}>
+                  Leadsheets hochladen – Songs entstehen automatisch
+                </Button>
+                <Button variant="primary" icon={Plus} onClick={() => setEditor({ song: null })}>
+                  Einzelnen Song anlegen
+                </Button>
+              </div>
+            </>
+          ) : (
+            'Öffne unter „Band & Sync“ die Band-Datei, die du von deiner Band bekommen hast.'
+          )}
         </EmptyState>
       ) : (
         <div className="card overflow-hidden">
@@ -535,6 +567,8 @@ export function SongManager() {
         <SongDetails song={selected} onClose={() => setSelectedId(null)} onEdit={() => setEditor({ song: selected })} />
       )}
       {editor && isAdmin && <SongEditor song={editor.song} onClose={() => setEditor(null)} />}
+      {bulk === 'songs' && isAdmin && <BulkSongsModal onClose={() => setBulk(null)} />}
+      {bulk === 'sheets' && isAdmin && <BulkSheetsModal onClose={() => setBulk(null)} />}
     </section>
   );
 }

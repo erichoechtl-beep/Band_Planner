@@ -19,6 +19,8 @@ const ONLINE_DELAY_MS = 2_000;
  */
 export interface AutoSyncState {
   pending: BandDataFile | null;
+  /** Die erste Nachfrage beim Öffnen ist erledigt (oder entfällt, z. B. offline). */
+  checked: boolean;
   accept: () => Promise<void>;
   dismiss: () => void;
 }
@@ -26,12 +28,14 @@ export interface AutoSyncState {
 export function useAutoSync(): AutoSyncState {
   const { toast, confirm } = useFeedback();
   const [pending, setPending] = useState<BandDataFile | null>(null);
+  const [checked, setChecked] = useState(false);
   const running = useRef(false);
   const lastRun = useRef(0);
   const dismissed = useRef<string | null>(null);
 
   const check = useCallback(
     async (force = false) => {
+      if (!navigator.onLine) setChecked(true);
       if (running.current || !navigator.onLine || document.visibilityState === 'hidden') return;
       if (!force && Date.now() - lastRun.current < MIN_GAP_MS) return;
       running.current = true;
@@ -50,6 +54,7 @@ export function useAutoSync(): AutoSyncState {
         // Kein Netz, keine Datei oder Server-Fehler: Die lokalen Daten bleiben einfach gültig.
       } finally {
         running.current = false;
+        setChecked(true);
       }
     },
     [toast],
@@ -103,11 +108,11 @@ export function useAutoSync(): AutoSyncState {
     setPending(null);
   }, [pending]);
 
-  return { pending, accept, dismiss };
+  return { pending, checked, accept, dismiss };
 }
 
 /** Hinweis, wenn ein neuer Server-Stand lokale Änderungen überschreiben würde. */
-export function AutoSyncBanner({ pending, accept, dismiss }: AutoSyncState) {
+export function AutoSyncBanner({ pending, accept, dismiss }: Omit<AutoSyncState, 'checked'>) {
   if (!pending) return null;
   return (
     <div role="status" className="border-b border-brand/30 bg-brand/[0.08]">

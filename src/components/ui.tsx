@@ -210,7 +210,7 @@ export function PageHeader({ title, description, action }: { title: string; desc
         <h2 className="text-2xl font-bold tracking-tight sm:text-[28px]">{title}</h2>
         {description && <p className="mt-1 text-[15px] text-stage-muted">{description}</p>}
       </div>
-      {action && <div className="flex shrink-0 flex-wrap gap-2">{action}</div>}
+      {action && <div className="flex max-w-full flex-wrap gap-2">{action}</div>}
     </div>
   );
 }

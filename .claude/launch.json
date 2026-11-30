@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "produkt",
+      "runtimeExecutable": "npm.cmd",
+      "runtimeArgs": ["run", "dev", "--", "--port", "5180", "--strictPort"],
+      "port": 5180
+    },
+    {
+      "name": "brothr",
+      "runtimeExecutable": "npm.cmd",
+      "runtimeArgs": ["run", "dev:brothr", "--", "--port", "5181", "--strictPort"],
+      "port": 5181
+    }
+  ]
+}

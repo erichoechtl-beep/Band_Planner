@@ -1,6 +1,22 @@
 # Band Planner
 
-Offline-First-PWA für Musikproben und Live-Auftritte: Startseite mit Überblick, Setlists mit Song-Status, Songs mit PDF-Leadsheets und Drum Sheets, Transponierer, Terminkalender für Proben und Konzerte, Medien (Rider, Angebote, Pressetexte) und persönliche Notizen. Alles läuft ohne Server und ohne Internet direkt auf dem Gerät.
+Offline-First-PWA für Bands: Setlists mit Song-Status, Songs mit Leadsheets, Bass- und Drum Sheets, Probeansicht, Live-Ansicht, Transponierer, Terminkalender, Medien (Rider, Angebote, Pressetexte) und persönliche Notizen. Alles läuft ohne Server und ohne Internet direkt auf dem Gerät.
+
+Die App ist **nicht an eine Band gebunden**: Sie startet leer und richtet sich beim ersten Öffnen ein (Bandname, Sänger:innen, Playlist). Alles Band-Spezifische steckt im **Band-Steckbrief** in den Daten, nicht im Code. Den Vorschlag, wie daraus ein Produkt wird, beschreibt [docs/PRODUKT.md](docs/PRODUKT.md).
+
+## Erster Start
+
+Ist die App leer, fragt sie, wie es losgehen soll:
+
+- **Neue Band einrichten:** Bandname (Pflicht), Sänger:innen und Spotify-Playlist (optional). Wer einrichtet, landet im Admin-Modus, und die Startseite zeigt **Erste Schritte** bis zur startklaren Band.
+- **Band-Datei öffnen:** Für Mitglieder, die eine `band-data.json` bekommen haben. Sie starten im Bühnen-Modus.
+- **Erst mal ausprobieren:** Lädt eine Beispiel-Band mit drei Songs und einer Setlist.
+
+**Schnell anlegen** (Admin, Reiter **Songs**):
+
+- **Liste einfügen:** Eine Zeile pro Song („Titel – Interpret“, auch mit `-`, `;` oder direkt aus Excel). Die Vorschau erkennt Dubletten; auf Wunsch landen die Songs direkt in einer Setlist.
+- **Sheets hochladen:** Viele PDFs oder Fotos auf einmal als Leadsheets, Bass- oder Drum Sheets. Die App ordnet jede Datei anhand des Dateinamens dem passenden Song zu (Umlaute, Apostrophe und Wörter wie „Leadsheet“ oder „Bass Tab“ werden ignoriert). Passt keiner, entsteht ein neuer Song. Jede Zuordnung lässt sich vor dem Speichern ändern.
+- **Neue Setlist** auf Wunsch gleich mit allen Songs; im Dialog „Songs hinzufügen“ fügt **Alle hinzufügen** alle Treffer auf einmal ein.
 
 ## Architektur & Funktionsweise
 
@@ -78,22 +94,36 @@ Den Link einmal **online** öffnen und kurz warten, bis die App vollständig gel
 - **iPhone/iPad (Safari):** Teilen → „Zum Home-Bildschirm“
 - **Android (Chrome):** Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“
 
-Beim ersten Öffnen mit Internet holt sich das Gerät automatisch den aktuellen Band-Stand von GitHub.
+Bei einer Instanz (siehe unten) holt sich das Gerät beim ersten Öffnen mit Internet automatisch den Band-Stand. In der allgemeinen Version öffnet man stattdessen die Band-Datei.
+
+## Instanzen: eigene Seite für eine Band
+
+Derselbe Code lässt sich für eine bestimmte Band mit deren Daten ausliefern. Die Daten liegen in `instances/<name>/band-data.json`:
+
+```bash
+npm run build:brothr
+```
+
+baut die App und legt `band-data.json` daneben. Jedes Gerät lädt dann neue Stände automatisch von dort. `npm run build` (ohne Instanz) baut die leere Produktversion und liefert nie Band-Daten aus. Für eine weitere Band: Ordner `instances/<name>/` mit ihrer `band-data.json` anlegen und `vite build --mode <name>` verwenden. `npm run dev:brothr` startet die Entwicklung mit den BROTHR-Daten.
+
+Dieses Repository veröffentlicht auf GitHub Pages die Instanz **brothr** (siehe `.github/workflows/deploy.yml`).
+
+Ohne eigene Instanz kann eine Band den automatischen Abgleich unter **Band & Sync → Steckbrief bearbeiten → Automatischer Abgleich** einrichten: Adresse der `band-data.json` (muss CORS erlauben, z. B. `raw.githubusercontent.com`) und optional die Seite zum Hochladen.
 
 ## Band-Workflow: Neue Songs verteilen
 
 **Admin**
 
 1. In den **Admin-Bearbeitungsmodus** wechseln und Songs, Setlists und PDFs pflegen.
-2. Unter **Daten-Sync** auf **Band-Daten exportieren** tippen.
+2. Unter **Band & Sync** auf **Band-Daten exportieren** tippen.
 3. Datei verteilen, und zwar auf einem der beiden Wege:
-   - **GitHub (empfohlen):** Unter **Daten-Sync** auf **Auf GitHub hochladen** tippen. Das öffnet github.com direkt im Ordner `public/` des Repos. Dort `band-data.json` hineinziehen bzw. auswählen und unten **Commit changes** drücken. Die alte Datei wird dabei ersetzt.
-   - **Direkt:** Die Datei per WhatsApp oder AirDrop schicken.
+   - **Online (bei BROTHR: GitHub):** Unter **Band & Sync** auf **Online hochladen** tippen. Das öffnet github.com direkt im Ordner `instances/brothr/` des Repos. Dort `band-data.json` hineinziehen bzw. auswählen und unten **Commit changes** drücken. Die alte Datei wird dabei ersetzt. (Die Adresse steht im Band-Steckbrief.)
+   - **Direkt:** Die Datei per WhatsApp oder AirDrop schicken (**Teilen**).
 
 **Bandmitglieder**
 
-- **GitHub:** Nichts zu tun. Jedes Gerät prüft beim Öffnen der App, beim Zurückkehren in die App, wenn das Internet wiederkommt, und alle drei Minuten, ob ein neuer Stand vorliegt, und übernimmt ihn automatisch. Wer auf dem eigenen Gerät Änderungen gemacht und nicht exportiert hat, bekommt stattdessen einen Hinweis mit **Übernehmen** oder **Später**. Sofort geht es mit **Daten-Sync → Band-Stand laden**.
-- **Datei:** **Daten-Sync → Datei auswählen** antippen und die empfangene Datei wählen. Das klappt auch ohne Internet.
+- **GitHub:** Nichts zu tun. Jedes Gerät prüft beim Öffnen der App, beim Zurückkehren in die App, wenn das Internet wiederkommt, und alle drei Minuten, ob ein neuer Stand vorliegt, und übernimmt ihn automatisch. Wer auf dem eigenen Gerät Änderungen gemacht und nicht exportiert hat, bekommt stattdessen einen Hinweis mit **Übernehmen** oder **Später**. Sofort geht es mit **Band & Sync → Band-Stand laden**.
+- **Datei:** **Band & Sync → Datei auswählen** antippen (bzw. beim ersten Start **Band-Datei öffnen**) und die empfangene Datei wählen. Das klappt auch ohne Internet.
 
 **Gut zu wissen**
 
@@ -107,11 +137,11 @@ Beim ersten Öffnen mit Internet holt sich das Gerät automatisch den aktuellen 
 - **PDF im Vollbild:** Der Knopf mit den Pfeilen im PDF-Viewer blendet die Kopfleiste aus; das Blatt nutzt die ganze Breite, wo möglich auch ohne Browserleiste. Zoom, „Vollbild beenden“ und Auto-Scroll blenden sich nach drei Sekunden aus und kommen per Tipp aufs Blatt zurück. Die Wahl gilt pro Gerät auch beim nächsten Öffnen.
 - **Fotos statt PDF:** Leadsheets und Drum Sheets können auch als Fotos hochgeladen werden (JPG, PNG …). Die App wandelt sie auf dem Gerät in ein PDF um – mehrere Fotos ergeben ein PDF mit einer Seite pro Bild. Anzeige, Auto-Scroll und Band-Sync funktionieren dadurch wie bei echten PDFs.
 - **Bass Sheets:** Wie Drum Sheets, für den Bassisten (Reihenfolge im Editor: Leadsheet, Bass, Drums).
-- **Spotify-Player auf der Startseite:** Die Band-Playlist ist eingebettet (ID in `src/config.ts`, leer lassen blendet sie aus). Der Player braucht Internet; offline erscheint ein Hinweis. Ohne Spotify-Anmeldung im Browser spielt er nur 30-Sekunden-Vorschauen – „In Spotify öffnen“ führt zur vollen Playlist.
+- **Spotify-Player auf der Startseite:** Die Band-Playlist ist eingebettet (Link im Band-Steckbrief unter **Band & Sync**, leer lassen blendet sie aus). Der Player braucht Internet; offline erscheint ein Hinweis. Ohne Spotify-Anmeldung im Browser spielt er nur 30-Sekunden-Vorschauen – „In Spotify öffnen“ führt zur vollen Playlist.
 - **Playlist:** In der Setlist öffnet „Playlist“ die Songliste für Spotify oder Apple Music: „Liste kopieren“ und bei TuneMyMusic oder Soundiiz als Text einfügen (die Dienste legen daraus die Playlist im eigenen Konto an) oder Songs einzeln direkt in Spotify bzw. Apple Music öffnen. Wahlweise nur fixe Songs oder zusätzlich die in Abklärung.
 - **Wischen in der Probeansicht:** Nach links wischen = nächster Song, nach rechts = vorheriger.
 - **Drum Sheets:** Jeder Song kann neben dem Leadsheet ein zweites PDF für den Drummer haben. Hochladen im Song-Editor unter „Leadsheet & Drum Sheet“; aufrufen in der Probeansicht (Knopf „Drums“, mit Auto-Scroll), in den Song-Details und unter **Medien**. Akkord-Texte werden nicht mehr gepflegt.
-- **Lead Vocals:** Bei jedem Song lässt sich auswählen, wer singt (Benji, Marc, Eric). Die Namen stehen in `src/config.ts`, ebenso der Bandname in der Kopfzeile.
+- **Lead Vocals:** Bei jedem Song lässt sich auswählen, wer singt. Die Auswahl und der Bandname in der Kopfzeile kommen aus dem Band-Steckbrief (**Band & Sync**); ohne eingetragene Sänger:innen ist das Feld frei beschreibbar.
 - **Song-Status in der Setlist:** Jeder Song hat einen Status: **Fix in Setlist**, **In Abklärung** oder **Nicht in Setlist**. Der Admin ändert ihn über den Status-Knopf rechts in der Zeile; dort lässt sich ein Song auch ganz entfernen. Die Probeansicht spielt erst alle fixen Songs, danach die in Abklärung (markiert); „Nicht in Setlist“ erscheint dort nicht. Die Gesamtdauer zählt nur fixe Songs.
 - **Persönliche Notizen:** Der kleine Zettel in jeder Setlist-Zeile leuchtet gelb, wenn es eine eigene Notiz gibt. Antippen öffnet die Notiz – das geht für alle, auch im Bühnen-Modus. Notizen bleiben auf dem Gerät.
 - **Medien:** Unter **Medien** liegen eigene Band-Dokumente (Technischer Rider, Stageplot, Angebot, Pressetext, Vertrag, Foto/Logo, Sonstiges – PDF, Bilder oder Office-Dateien bis 10 MB) und darunter alle Leadsheets aus den Songs mit Angabe, in welcher Setlist sie stehen. Hochladen, umbenennen und löschen kann der Admin, ansehen und herunterladen alle.
@@ -122,17 +152,19 @@ Beim ersten Öffnen mit Internet holt sich das Gerät automatisch den aktuellen 
 - **Probeansicht:** Zeigt Song für Song Titel, Tonart (mit Transponieren), Tempo mit Metronom-Puls, Lead Vocals, Dauer, Ablauf und die eigene Notiz. Im Admin-Modus lässt sich der Status (Fix / Abklärung / Raus) direkt umschalten; die Reihenfolge bleibt dabei bis zum Schließen gleich. Im PDF-Leadsheet startet **Auto-Scroll** einen gleichmäßigen Bildlauf, dessen Grundtempo zur Songlänge passt (− / + ändern das Tempo, Leertaste startet und stoppt).
 - **Vollbild:** Auf Geräten, die es unterstützen, bleibt das Display an. Bluetooth-Fußpedale blättern, wenn sie Pfeil- oder Bild-Tasten senden. Auf dem iPhone gibt es kein echtes Vollbild im Browser; als installierte App läuft die Ansicht trotzdem bildschirmfüllend.
 - **Transponieren** ändert nur die Anzeige, nie die gespeicherten Daten. Umgerechnet werden Akkordzeilen (`Am  F  C  G`), Inline-Akkorde (`[Am]Text`), Taktstriche (`| C | G |`), beschriftete Zeilen (`Outro: C G`) und Akkorde in Klammern im Song-Ablauf (`Solo (Am)`). Textzeilen bleiben unverändert. Kommt ein H-Akkord vor, gilt der Song als deutsch notiert (H = h, B = b). `Fis`/`Cis`-Schreibweise wird nicht erkannt.
-- **Beispieldaten:** Tonart, Tempo und Dauer der Start-Songs sind Beispielwerte. Die Akkordfelder enthalten nur Akkordfolgen und sollten vor der ersten Probe geprüft werden.
+- **Beispieldaten:** Nur bei „Erst mal ausprobieren“ bzw. „Mit drei Beispiel-Songs starten“. Tonart, Tempo und Dauer sind Beispielwerte.
 
 ## Projektstruktur
 
 ```text
-public/band-data.json      Band-Stand für den GitHub-Sync (vom Admin ersetzt)
+instances/brothr/          Band-Stand der Instanz BROTHR (vom Admin per GitHub-Upload ersetzt)
 public/icons/icon.svg      Vorlage der App-Icons; die PNG-Dateien daneben sind daraus gerendert
-src/db/schema.ts           Dexie-Schema, Seed, Validierung, Export, Import, Sync
-src/db/seedData.ts         Deutsche Start-Daten
-src/db/bandActions.ts      Schreibzugriffe für Admin und Notizen
-src/context/               Modus, Darstellung und Online-Status (AdminContext; angezeigt unter Daten-Sync), Meldungen (FeedbackContext)
+src/db/schema.ts           Dexie-Schema, Band-Steckbrief, Validierung, Export, Import, Sync
+src/db/seedData.ts         Beispiel-Band zum Ausprobieren
+src/db/bandActions.ts      Schreibzugriffe für Admin und Notizen, Schnell-Anlegen
+src/lib/quickAdd.ts        Songliste zerlegen, Dateien Songs zuordnen
+docs/PRODUKT.md            Vorschlag: vom Maßanzug zum Produkt
+src/context/               Modus, Darstellung und Online-Status (AdminContext; angezeigt unter Band & Sync), Meldungen (FeedbackContext)
 src/lib/transpose.ts       Transponier-Logik
 src/components/            Alle Ansichten
 ```

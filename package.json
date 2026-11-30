@@ -2,11 +2,13 @@
   "name": "band-planner",
   "private": true,
   "version": "1.0.0",
-  "description": "Offline-First PWA für Musikproben und Live-Auftritte",
+  "description": "Songs, Leadsheets und Setlists für die ganze Band – Offline-First-PWA",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:brothr": "vite --mode brothr",
     "build": "tsc --noEmit && vite build",
+    "build:brothr": "tsc --noEmit && vite build --mode brothr",
     "preview": "vite preview",
     "test": "vitest run"
   },

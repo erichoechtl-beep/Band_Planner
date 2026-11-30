@@ -1,11 +1,10 @@
 import type { BandDataFile, PersonalNote } from './schema';
 import { SEED_LEADSHEET_BASE64 } from './seedPdf';
 
-// Start-Daten beim allerersten Öffnen. Tempo, Tonart und Dauer sind Beispielwerte zum
-// Ausprobieren und sollten vor der ersten Probe an die eigene Version angepasst werden.
-// Die Akkordfelder enthalten bewusst nur Akkordfolgen und keine Liedtexte.
+// Beispiel-Band zum Ausprobieren (Ersteinrichtung → „Erst mal ausprobieren“). Tempo, Tonart und Dauer sind
+// Beispielwerte. Die Akkordfelder enthalten bewusst nur Akkordfolgen und keine Liedtexte.
 
-export const SEED_BAND_DATA: BandDataFile = {
+export const EXAMPLE_BAND_DATA: BandDataFile = {
   format: 'band-planner',
   schemaVersion: 1,
   lastUpdated: '2026-01-15T18:00:00.000Z',
@@ -112,9 +111,10 @@ export const SEED_BAND_DATA: BandDataFile = {
   rehearsals: [],
   brainstormText: '',
   documents: [],
+  band: null,
 };
 
-export const SEED_PERSONAL_NOTES: PersonalNote[] = [
+export const EXAMPLE_PERSONAL_NOTES: PersonalNote[] = [
   {
     id: 'note-tage-wie-diese',
     songId: 'song-tage-wie-diese',

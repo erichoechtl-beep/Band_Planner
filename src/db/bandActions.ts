@@ -195,3 +195,76 @@ export function updateDocument(id: string, changes: Pick<BandDocument, 'title' |
 export function deleteDocument(id: string): Promise<void> {
   return bandWrite(() => db.documents.delete(id));
 }
+
+// ---------------------------------------------------------------------------
+// Schnell anlegen: mehrere Songs, Sheets oder Setlist-Einträge in einem Schritt
+// ---------------------------------------------------------------------------
+
+/** Leerer Song, nur mit Titel und Interpret – alles Weitere lässt sich später ergänzen. */
+function blankSong(title: string, artist = ''): Song {
+  return { id: createId(), title, artist, key: '', bpm: null, tuning: '', leadVocals: '', duration: '', structure: '', chords: '', pdfName: null, drumSheetName: null, bassSheetName: null };
+}
+
+/** Legt mehrere Songs an und hängt sie optional an eine Setlist. Liefert die neuen IDs. */
+export function addSongs(entries: { title: string; artist: string }[], setlistId: string | null = null, status: SongStatus = 'fix'): Promise<string[]> {
+  return bandWrite(async () => {
+    const songs = entries.map(({ title, artist }) => blankSong(title, artist));
+    await db.songs.bulkAdd(songs);
+    const ids = songs.map((song) => song.id);
+    if (setlistId) await appendToSetlist(setlistId, ids, status);
+    return ids;
+  });
+}
+
+async function appendToSetlist(setlistId: string, songIds: string[], status: SongStatus): Promise<void> {
+  await db.setlists.where('id').equals(setlistId).modify((setlist) => {
+    const fresh = songIds.filter((id) => !setlist.songIds.includes(id));
+    setlist.songIds = [...setlist.songIds, ...fresh];
+    setlist.songStatus = { ...setlist.songStatus, ...Object.fromEntries(fresh.map((id) => [id, status])) };
+  });
+}
+
+/** Hängt mehrere Songs auf einmal an die Setlist an (bereits enthaltene bleiben, wie sie sind). */
+export function addSongsToSetlist(setlistId: string, songIds: string[], status: SongStatus): Promise<void> {
+  return bandWrite(() => appendToSetlist(setlistId, songIds, status));
+}
+
+/** Neue Setlist, auf Wunsch gleich mit Songs. */
+export function createSetlistWithSongs(name: string, songIds: string[], status: SongStatus = 'fix'): Promise<string> {
+  return bandWrite(async () => {
+    const id = createId();
+    await db.setlists.add({ id, name, songIds: [...new Set(songIds)], songStatus: Object.fromEntries(songIds.map((songId) => [songId, status])) });
+    return id;
+  });
+}
+
+export type SheetKind = 'leadsheet' | 'bass' | 'drum';
+
+export interface SheetAssignment {
+  /** Bestehender Song oder null = neuen Song mit `newTitle` anlegen */
+  songId: string | null;
+  newTitle: string;
+  name: string;
+  data: ArrayBuffer;
+}
+
+/** Ordnet viele Sheets in einem Schritt Songs zu; fehlende Songs werden dabei angelegt. */
+export function attachSheets(kind: SheetKind, assignments: SheetAssignment[]): Promise<{ created: number; attached: number }> {
+  const table = kind === 'bass' ? db.bassSheets : kind === 'drum' ? db.drumSheets : db.pdfs;
+  const field = kind === 'bass' ? 'bassSheetName' : kind === 'drum' ? 'drumSheetName' : 'pdfName';
+  return bandWrite(async () => {
+    let created = 0;
+    for (const entry of assignments) {
+      let songId = entry.songId;
+      if (!songId || !(await db.songs.get(songId))) {
+        const song = blankSong(entry.newTitle);
+        await db.songs.add(song);
+        songId = song.id;
+        created += 1;
+      }
+      await table.put({ songId, name: entry.name, data: entry.data });
+      await db.songs.update(songId, { [field]: entry.name });
+    }
+    return { created, attached: assignments.length };
+  });
+}

@@ -1,7 +1,7 @@
-import Dexie, { type Table, type Transaction } from 'dexie';
+import Dexie, { type Table } from 'dexie';
 import { arrayBufferToBase64, base64ToArrayBuffer, looksLikePdf, UserFacingError } from '../lib/files';
 import { isValidDuration } from '../lib/time';
-import { SEED_BAND_DATA, SEED_PERSONAL_NOTES } from './seedData';
+import { EXAMPLE_BAND_DATA, EXAMPLE_PERSONAL_NOTES } from './seedData';
 
 // ---------------------------------------------------------------------------
 // Tabellen
@@ -15,7 +15,7 @@ export interface Song {
   bpm: number | null;
   /** Wird nicht mehr angezeigt; bleibt nur erhalten, damit ältere Dateien unverändert durchlaufen. */
   tuning: string;
-  /** Name aus VOCALISTS oder leer */
+  /** Name aus den Sänger:innen der Band oder leer */
   leadVocals: string;
   /** Format MM:SS oder leer */
   duration: string;
@@ -105,12 +105,31 @@ export interface PersonalNote {
   updatedAt: string;
 }
 
-interface MetaEntry {
-  key: MetaKey;
-  value: string | boolean | null;
+/**
+ * Steckbrief der Band – alles, was früher fest im Code stand. Gehört zu den Band-Daten und
+ * reist in der band-data.json mit, damit jedes Mitglied denselben Namen und dieselbe Auswahl sieht.
+ */
+export interface BandProfile {
+  /** Leer = die App wurde noch nicht eingerichtet */
+  name: string;
+  /** Auswahl für „Lead Vocals“ bei den Songs */
+  singers: string[];
+  /** Spotify-Playlist als Link oder ID; leer blendet den Player aus */
+  spotifyPlaylist: string;
+  /** Adresse, von der jedes Gerät den Band-Stand automatisch lädt (muss CORS erlauben, z. B. GitHub raw) */
+  syncUrl: string;
+  /** Seite, auf der der Admin die exportierte Datei hochlädt (z. B. GitHub-Upload) */
+  publishUrl: string;
 }
 
-type MetaKey = 'bandDataUpdatedAt' | 'hasLocalChanges' | 'lastExportedAt' | 'lastSyncedAt' | 'lastSyncSource' | 'brainstormText';
+export const EMPTY_BAND_PROFILE: BandProfile = { name: '', singers: [], spotifyPlaylist: '', syncUrl: '', publishUrl: '' };
+
+interface MetaEntry {
+  key: MetaKey;
+  value: string | boolean | null | BandProfile;
+}
+
+type MetaKey = 'bandDataUpdatedAt' | 'hasLocalChanges' | 'lastExportedAt' | 'lastSyncedAt' | 'lastSyncSource' | 'brainstormText' | 'bandProfile';
 
 // ---------------------------------------------------------------------------
 // Dateiformat band-data.json
@@ -150,6 +169,8 @@ export interface BandDataFile {
   brainstormText: string;
   /** Band-Dokumente im Bereich „Medien“; fehlt in älteren Dateien. */
   documents: DocumentFile[];
+  /** Steckbrief der Band; fehlt in älteren Dateien (null = lokalen Steckbrief behalten). */
+  band: BandProfile | null;
 }
 
 export interface DocumentFile extends Omit<BandDocument, 'data'> {
@@ -186,28 +207,6 @@ function toTableRecords(file: BandDataFile) {
   }));
   const documents: BandDocument[] = file.documents.map(({ base64, ...item }) => ({ ...item, data: base64ToArrayBuffer(base64) }));
   return { songs, pdfs, drumSheets, bassSheets, setlists: file.setlists, bandNames: file.bandNames, moodboard, rehearsals: file.rehearsals, documents };
-}
-
-/** Befüllt eine neue, leere Datenbank mit den deutschen Start-Daten. */
-async function seedDatabase(tx: Transaction): Promise<void> {
-  const records = toTableRecords(SEED_BAND_DATA);
-  await tx.table('songs').bulkAdd(records.songs);
-  await tx.table('pdfs').bulkAdd(records.pdfs);
-  await tx.table('drumSheets').bulkAdd(records.drumSheets);
-  await tx.table('bassSheets').bulkAdd(records.bassSheets);
-  await tx.table('setlists').bulkAdd(records.setlists);
-  await tx.table('bandNames').bulkAdd(records.bandNames);
-  await tx.table('moodboard').bulkAdd(records.moodboard);
-  await tx.table('rehearsals').bulkAdd(records.rehearsals);
-  await tx.table('documents').bulkAdd(records.documents);
-  await tx.table('personalNotes').bulkAdd(SEED_PERSONAL_NOTES);
-  const meta: MetaEntry[] = [
-    { key: 'bandDataUpdatedAt', value: SEED_BAND_DATA.lastUpdated },
-    { key: 'hasLocalChanges', value: false },
-    { key: 'lastSyncSource', value: 'Start-Daten' },
-    { key: 'brainstormText', value: SEED_BAND_DATA.brainstormText },
-  ];
-  await tx.table('meta').bulkPut(meta);
 }
 
 class BandDatabase extends Dexie {
@@ -266,9 +265,8 @@ class BandDatabase extends Dexie {
           if (song.bassSheetName === undefined) song.bassSheetName = null;
         });
       });
-    // „populate“ läuft genau einmal beim Anlegen der Datenbank. Löscht der Admin später
-    // alle Songs, kommen die Beispieldaten also nicht zurück.
-    this.on('populate', (tx) => seedDatabase(tx));
+    // Eine neue Datenbank bleibt leer: Die Ersteinrichtung fragt, ob die Band leer startet,
+    // eine Band-Datei öffnet oder sich die Beispieldaten ansieht.
   }
 }
 
@@ -313,6 +311,37 @@ export async function getBandStatus(): Promise<BandStatus> {
     lastSyncedAt: value('lastSyncedAt') as string | null,
     lastSyncSource: value('lastSyncSource') as string | null,
   };
+}
+
+/** Steckbrief der Band; vor der Einrichtung leer. */
+export async function getBandProfile(): Promise<BandProfile> {
+  const entry = await db.meta.get('bandProfile');
+  const value = entry?.value;
+  if (!value || typeof value !== 'object') return { ...EMPTY_BAND_PROFILE };
+  return { ...EMPTY_BAND_PROFILE, ...value };
+}
+
+/** Speichert den Steckbrief als Teil der Band-Daten (gilt als Änderung, die exportiert werden muss). */
+export function saveBandProfile(profile: BandProfile): Promise<void> {
+  const clean: BandProfile = {
+    name: profile.name.trim(),
+    singers: [...new Set(profile.singers.map((entry) => entry.trim()).filter(Boolean))],
+    spotifyPlaylist: profile.spotifyPlaylist.trim(),
+    syncUrl: profile.syncUrl.trim(),
+    publishUrl: profile.publishUrl.trim(),
+  };
+  return bandWrite(async () => {
+    await db.meta.put({ key: 'bandProfile', value: clean });
+  });
+}
+
+/**
+ * Lädt die Beispiel-Band zum Ausprobieren. Ein vorhandener Steckbrief bleibt erhalten,
+ * die Beispiel-Notizen kommen zu den persönlichen Notizen dazu.
+ */
+export async function loadExampleData(): Promise<void> {
+  await applyBandData(structuredClone(EXAMPLE_BAND_DATA), 'Beispieldaten');
+  await db.personalNotes.bulkPut(EXAMPLE_PERSONAL_NOTES);
 }
 
 // ---------------------------------------------------------------------------
@@ -525,6 +554,24 @@ function parseDocument(raw: unknown, index: number): DocumentFile {
   };
 }
 
+function parseBandProfile(raw: unknown): BandProfile | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isRecord(raw)) throw new BandDataError('Die Angabe „band“ ist ungültig.');
+  const context = 'Band-Steckbrief';
+  if (raw.singers !== undefined && !Array.isArray(raw.singers)) throw new BandDataError(`${context}: „singers“ muss eine Liste sein.`);
+  const singers = ((raw.singers as unknown[] | undefined) ?? []).map((entry) => {
+    if (typeof entry !== 'string') throw new BandDataError(`${context}: Jeder Eintrag in „singers“ muss Text sein.`);
+    return entry.trim();
+  });
+  return {
+    name: optionalString(raw, 'name', context).trim(),
+    singers: [...new Set(singers.filter(Boolean))],
+    spotifyPlaylist: optionalString(raw, 'spotifyPlaylist', context).trim(),
+    syncUrl: optionalString(raw, 'syncUrl', context).trim(),
+    publishUrl: optionalString(raw, 'publishUrl', context).trim(),
+  };
+}
+
 /** Prüft eine geladene Datei vollständig, bevor irgendetwas in die Datenbank geschrieben wird. */
 export function parseBandData(raw: unknown): BandDataFile {
   if (!isRecord(raw)) throw new BandDataError('Die Datei enthält keine Band-Daten.');
@@ -565,6 +612,7 @@ export function parseBandData(raw: unknown): BandDataFile {
   }
   const documents = ((raw.documents as unknown[] | undefined) ?? []).map(parseDocument);
   assertUniqueIds(documents, 'Dokumente');
+  const band = parseBandProfile(raw.band);
 
   return {
     format: BAND_DATA_FORMAT,
@@ -577,6 +625,7 @@ export function parseBandData(raw: unknown): BandDataFile {
     rehearsals,
     brainstormText,
     documents,
+    band,
   };
 }
 
@@ -597,7 +646,7 @@ export function parseBandDataText(text: string): BandDataFile {
 /** Liest alle Band-Tabellen und verpackt sie samt Base64-Dateien. Persönliche Notizen bleiben außen vor. */
 export async function buildBandDataFile(): Promise<BandDataFile> {
   return db.transaction('r', bandTables(), async () => {
-    const [songs, pdfs, drumSheets, bassSheets, setlists, bandNames, moodboard, rehearsals, documents, textEntry, status] = await Promise.all([
+    const [songs, pdfs, drumSheets, bassSheets, setlists, bandNames, moodboard, rehearsals, documents, textEntry, status, band] = await Promise.all([
       db.songs.toArray(),
       db.pdfs.toArray(),
       db.drumSheets.toArray(),
@@ -609,6 +658,7 @@ export async function buildBandDataFile(): Promise<BandDataFile> {
       db.documents.orderBy('createdAt').toArray(),
       db.meta.get('brainstormText'),
       getBandStatus(),
+      getBandProfile(),
     ]);
     const pdfBySong = new Map(pdfs.map((pdf) => [pdf.songId, pdf]));
     const drumBySong = new Map(drumSheets.map((sheet) => [sheet.songId, sheet]));
@@ -629,6 +679,7 @@ export async function buildBandDataFile(): Promise<BandDataFile> {
       rehearsals,
       brainstormText: typeof textEntry?.value === 'string' ? textEntry.value : '',
       documents: documents.map(({ data, ...item }) => ({ ...item, base64: arrayBufferToBase64(data) })),
+      band,
     };
   });
 }
@@ -698,15 +749,33 @@ export async function applyBandData(file: BandDataFile, source: string): Promise
       { key: 'hasLocalChanges', value: false },
       { key: 'lastSyncedAt', value: new Date().toISOString() },
       { key: 'lastSyncSource', value: source },
+      ...(file.band ? [{ key: 'bandProfile' as const, value: file.band }] : []),
     ]);
   });
 }
 
 /**
- * Lädt die im Repo hinterlegte band-data.json. Der relative Pfad funktioniert in jedem Unterordner.
+ * Eine eigene Instanz (z. B. die Seite einer bestimmten Band) liefert ihre band-data.json direkt
+ * neben der App aus. Die allgemeine Produktversion hat keine feste Quelle.
+ */
+declare const __DEFAULT_SYNC_URL__: string | undefined;
+export const DEFAULT_SYNC_URL: string = typeof __DEFAULT_SYNC_URL__ === 'string' ? __DEFAULT_SYNC_URL__ : '';
+
+/** Woher dieses Gerät den Band-Stand lädt: eingetragene Adresse, sonst die Vorgabe der Instanz. */
+export async function getSyncSource(): Promise<string> {
+  const profile = await getBandProfile();
+  return profile.syncUrl || DEFAULT_SYNC_URL;
+}
+
+/**
+ * Lädt die band-data.json von der eingestellten Quelle.
  * `no-store` lädt immer komplett, `no-cache` fragt per ETag nach und überträgt bei unverändertem Stand nichts.
  */
 export async function fetchBandDataFromServer(cache: RequestCache = 'no-store'): Promise<BandDataFile> {
+  const source = await getSyncSource();
+  if (!source) {
+    throw new BandDataError('Für diese Band ist keine Online-Quelle eingetragen. Teile den Band-Stand als Datei oder trage unter „Band & Sync“ eine Adresse ein.');
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new BandDataError(
       'Du bist gerade offline. Der Server-Sync braucht eine Internetverbindung – deine lokalen Daten bleiben verfügbar.',
@@ -714,12 +783,12 @@ export async function fetchBandDataFromServer(cache: RequestCache = 'no-store'):
   }
   let response: Response;
   try {
-    response = await fetch('./band-data.json', { cache });
+    response = await fetch(source, { cache });
   } catch {
     throw new BandDataError('Der Server ist nicht erreichbar. Bitte prüfe die Internetverbindung und versuche es erneut.');
   }
   if (response.status === 404) {
-    throw new BandDataError('Auf dem Server liegt keine band-data.json. Der Admin muss sie zuerst in den public/-Ordner legen.');
+    throw new BandDataError('Unter der eingetragenen Adresse liegt keine band-data.json. Der Admin muss sie zuerst hochladen.');
   }
   if (!response.ok) {
     throw new BandDataError(`Der Server hat mit einem Fehler geantwortet (Status ${response.status}).`);
@@ -745,6 +814,7 @@ export type AutoSyncResult =
 
 /** Prüft den Server auf einen neueren Band-Stand und übernimmt ihn, wenn dabei nichts verloren geht. */
 export async function autoSyncFromServer(): Promise<AutoSyncResult> {
+  if (!(await getSyncSource())) return { kind: 'current' };
   const file = await fetchBandDataFromServer('no-cache');
   const decision = decideAutoSync(await assessImport(file));
   if (decision === 'skip') return { kind: 'current' };

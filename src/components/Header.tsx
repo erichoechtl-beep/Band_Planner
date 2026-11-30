@@ -1,6 +1,6 @@
 import { CalendarDays, Check, Database, FolderOpen, House, ListMusic, Lock, Menu, Moon, Music, Sun, Unlock, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { BAND_NAME } from '../config';
+import { useBandProfile } from '../lib/bandProfile';
 import { useAdmin, type AppMode, type Theme } from '../context/AdminContext';
 import { LogoMark } from './Logo';
 import { IconButton, Modal } from './ui';
@@ -13,7 +13,7 @@ export const TABS: { id: TabId; label: string; short: string; description: strin
   { id: 'songs', label: 'Songs & PDFs', short: 'Songs', description: 'Repertoire, Leadsheets und Drum Sheets', icon: Music },
   { id: 'termine', label: 'Termine', short: 'Termine', description: 'Proben und Konzerte im Kalender', icon: CalendarDays },
   { id: 'medien', label: 'Medien', short: 'Medien', description: 'Rider, Angebote, Pressetexte und Leadsheets', icon: FolderOpen },
-  { id: 'sync', label: 'Daten-Sync', short: 'Sync', description: 'Band-Stand laden, exportieren, importieren', icon: Database },
+  { id: 'sync', label: 'Band & Sync', short: 'Band', description: 'Bandname, Mitglieder und Band-Stand teilen', icon: Database },
 ];
 
 const MODE_LABEL: Record<AppMode, string> = {
@@ -26,7 +26,7 @@ const THEMES: { id: Theme; title: string; label: string; description: string; ic
   { id: 'dunkel', title: 'Dunkel', label: 'Dunkle Darstellung', description: 'Blendet nicht auf dunklen Bühnen', icon: Moon },
 ];
 
-/** Verbindungsstatus – wird nur im Bereich „Daten-Sync“ angezeigt. */
+/** Verbindungsstatus – wird nur im Bereich „Band & Sync“ angezeigt. */
 export function ConnectionStatus() {
   const { isOnline } = useAdmin();
   return (
@@ -88,6 +88,7 @@ interface NavProps {
 /** Kopfzeile mit Statusleiste, Logo und – je nach Bildschirm – Navigation oder Menü-Knopf. */
 export function Header({ activeTab, onSelectTab }: NavProps) {
   const { isAdmin } = useAdmin();
+  const { name: bandName } = useBandProfile();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -105,7 +106,13 @@ export function Header({ activeTab, onSelectTab }: NavProps) {
               <LogoMark className="h-9 w-9 shrink-0" />
               <div className="min-w-0 leading-tight">
                 <h1 className="truncate text-base font-semibold tracking-tight">
-                  Band Planner <span className="font-normal text-stage-subtle">–</span> <span className="font-bold tracking-wide text-brand">{BAND_NAME}</span>
+                  Band Planner
+                  {bandName && (
+                    <>
+                      {' '}
+                      <span className="font-normal text-stage-subtle">–</span> <span className="font-bold tracking-wide text-brand">{bandName}</span>
+                    </>
+                  )}
                 </h1>
                 <p className={`flex items-center gap-1 truncate text-xs font-medium ${isAdmin ? 'text-brand' : 'text-stage-muted'}`}>
                   {isAdmin ? <Unlock className="h-3 w-3 shrink-0" aria-hidden /> : <Lock className="h-3 w-3 shrink-0" aria-hidden />}

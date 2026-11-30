@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addBandName,
   addDocument,
+  addSongs,
+  addSongsToSetlist,
   addSongToSetlist,
+  attachSheets,
+  createSetlistWithSongs,
   setSetlistSongs,
   setSongStatus,
   deleteSong,
@@ -28,8 +32,12 @@ import {
   parseBandData,
   parseBandDataText,
   type BandDataFile,
+  getBandProfile,
+  EMPTY_BAND_PROFILE,
+  loadExampleData,
+  saveBandProfile,
 } from './schema';
-import { SEED_BAND_DATA } from './seedData';
+import { EXAMPLE_BAND_DATA as SEED_BAND_DATA } from './seedData';
 
 function cloneSeed(): BandDataFile {
   return structuredClone(SEED_BAND_DATA);
@@ -38,6 +46,8 @@ function cloneSeed(): BandDataFile {
 beforeEach(async () => {
   await db.delete();
   await db.open();
+  // Die meisten Tests arbeiten mit der Beispiel-Band.
+  await loadExampleData();
 });
 
 afterEach(() => {
@@ -45,7 +55,14 @@ afterEach(() => {
 });
 
 describe('Start-Daten', () => {
-  it('befüllt eine leere Datenbank genau einmal', async () => {
+  it('legt eine neue Datenbank leer an – Beispieldaten nur auf Wunsch', async () => {
+    await db.delete();
+    await db.open();
+    expect(await db.songs.count()).toBe(0);
+    expect(await db.setlists.count()).toBe(0);
+    expect((await getBandProfile()).name).toBe('');
+
+    await loadExampleData();
     expect(await db.songs.count()).toBeGreaterThanOrEqual(3);
     expect(await db.setlists.count()).toBeGreaterThanOrEqual(1);
     expect(await db.bandNames.count()).toBeGreaterThanOrEqual(3);
@@ -59,7 +76,7 @@ describe('Start-Daten', () => {
   });
 
   it('die mitgelieferte band-data.json ist gültig', () => {
-    const text = readFileSync(new URL('../../public/band-data.json', import.meta.url), 'utf8');
+    const text = readFileSync(new URL('../../instances/brothr/band-data.json', import.meta.url), 'utf8');
     expect(() => parseBandDataText(text)).not.toThrow();
   });
 });
@@ -207,7 +224,52 @@ describe('Validierung mit deutschen Meldungen', () => {
   });
 });
 
+/** Online-Quelle eintragen, ohne dass es als lokale Änderung zählt. */
+async function setSyncUrl(syncUrl: string) {
+  await db.meta.put({ key: 'bandProfile', value: { ...EMPTY_BAND_PROFILE, name: 'Testband', syncUrl } });
+}
+
+describe('Band-Steckbrief und Online-Quelle', () => {
+  it('reist mit Export und Import mit; ältere Dateien ohne Steckbrief lassen ihn unverändert', async () => {
+    await saveBandProfile({ name: ' Die Testband ', singers: ['Anna', ' Ben ', 'Anna', ''], spotifyPlaylist: 'https://open.spotify.com/playlist/3UELhMRpwszxytPh94I7bD', syncUrl: '', publishUrl: '' });
+    const exported = await buildBandDataFile();
+    expect(exported.band).toEqual({ name: 'Die Testband', singers: ['Anna', 'Ben'], spotifyPlaylist: 'https://open.spotify.com/playlist/3UELhMRpwszxytPh94I7bD', syncUrl: '', publishUrl: '' });
+
+    const parsed = parseBandDataText(JSON.stringify(exported));
+    await db.meta.delete('bandProfile');
+    await applyBandData(parsed, 'Test');
+    expect((await getBandProfile()).name).toBe('Die Testband');
+
+    const old = cloneSeed() as Partial<BandDataFile>;
+    delete old.band;
+    await applyBandData(parseBandData(old), 'Alte Datei');
+    expect((await getBandProfile()).singers).toEqual(['Anna', 'Ben']);
+  });
+
+  it('weist einen kaputten Steckbrief mit deutscher Meldung ab', () => {
+    expect(() => parseBandData({ ...cloneSeed(), band: { name: 'X', singers: 'Anna' } })).toThrow('„singers“ muss eine Liste sein');
+  });
+
+  it('fragt ohne eingetragene Quelle gar nicht erst im Netz nach', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await autoSyncFromServer()).kind).toBe('current');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(fetchBandDataFromServer()).rejects.toThrow('keine Online-Quelle');
+  });
+
+  it('lädt von der eingetragenen Adresse', async () => {
+    await setSyncUrl('https://raw.githubusercontent.com/band/repo/main/band-data.json');
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(cloneSeed())));
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchBandDataFromServer();
+    expect(fetchMock).toHaveBeenCalledWith('https://raw.githubusercontent.com/band/repo/main/band-data.json', { cache: 'no-store' });
+  });
+});
+
 describe('GitHub-Sync', () => {
+  beforeEach(() => setSyncUrl('./band-data.json'));
+
   it('meldet offline eine verständliche Fehlermeldung ohne Netzabruf', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -236,6 +298,7 @@ describe('GitHub-Sync', () => {
 });
 
 describe('Automatischer Abgleich', () => {
+  beforeEach(() => setSyncUrl('./band-data.json'));
   const serveFile = (file: BandDataFile) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(file)));
     vi.stubGlobal('fetch', fetchMock);
@@ -498,5 +561,42 @@ describe('Bass Sheets', () => {
     const file = cloneSeed() as unknown as { songs: Record<string, unknown>[] };
     delete file.songs[0].bassSheet;
     expect(parseBandData(file).songs[0].bassSheet).toBeNull();
+  });
+});
+
+describe('Schnell anlegen', () => {
+  const pdfBytes = () => new TextEncoder().encode('%PDF-1.4\n%%EOF').buffer as ArrayBuffer;
+
+  it('legt eine Songliste an und trägt sie direkt in die Setlist ein', async () => {
+    const [setlist] = await db.setlists.toArray();
+    const ids = await addSongs([{ title: 'Jolene', artist: 'Dolly Parton' }, { title: 'Africa', artist: 'Toto' }], setlist.id, 'offen');
+    const updated = await db.setlists.get(setlist.id);
+    expect(updated?.songIds.slice(-2)).toEqual(ids);
+    expect(updated?.songStatus?.[ids[0]]).toBe('offen');
+    expect((await db.songs.get(ids[1]))?.artist).toBe('Toto');
+  });
+
+  it('ordnet Sheets bestehenden Songs zu und legt fehlende Songs an', async () => {
+    const [song] = await db.songs.toArray();
+    const result = await attachSheets('bass', [
+      { songId: song.id, newTitle: '', name: 'bass.pdf', data: pdfBytes() },
+      { songId: null, newTitle: 'Neuer Song', name: 'neu.pdf', data: pdfBytes() },
+    ]);
+    expect(result).toEqual({ created: 1, attached: 2 });
+    expect((await db.songs.get(song.id))?.bassSheetName).toBe('bass.pdf');
+    const created = (await db.songs.toArray()).find((entry) => entry.title === 'Neuer Song');
+    expect(created?.bassSheetName).toBe('neu.pdf');
+    expect(await db.bassSheets.get(created!.id)).toBeTruthy();
+    expect((await getBandStatus()).hasLocalChanges).toBe(true);
+  });
+
+  it('erstellt eine Setlist gleich mit allen Songs und fügt weitere ohne Dubletten hinzu', async () => {
+    const songs = await db.songs.toArray();
+    const id = await createSetlistWithSongs('Sommerfest', [songs[0].id]);
+    await addSongsToSetlist(id, songs.map((song) => song.id), 'offen');
+    const setlist = await db.setlists.get(id);
+    expect(setlist?.songIds).toEqual(songs.map((song) => song.id));
+    expect(setlist?.songStatus?.[songs[0].id]).toBe('fix');
+    expect(setlist?.songStatus?.[songs[1].id]).toBe('offen');
   });
 });
