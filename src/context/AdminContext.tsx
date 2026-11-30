@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { localKey } from '../lib/storage';
 
 export type AppMode = 'admin' | 'stage';
 export type Theme = 'hell' | 'dunkel';
@@ -14,7 +15,7 @@ interface AdminContextValue {
   toggleTheme: () => void;
 }
 
-const STORAGE_KEY = 'band-planner:modus';
+const STORAGE_KEY = localKey('modus');
 /** Muss mit dem Startskript in index.html übereinstimmen. */
 const THEME_KEY = 'band-planner:darstellung';
 

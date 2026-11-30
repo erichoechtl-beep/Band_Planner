@@ -10,6 +10,7 @@ import { groupByStatus, resolveSongs } from '../lib/setlist';
 import { formatDateTime, formatTotalDuration, sumDurations } from '../lib/time';
 import type { TabId } from './Header';
 import { Button } from './ui';
+import { localKey } from '../lib/storage';
 
 interface HomeProps {
   onNavigate: (tab: TabId) => void;
@@ -138,7 +139,7 @@ function CardTitle({ icon: Icon, children, action }: { icon: typeof Music; child
   );
 }
 
-const CHECKLIST_KEY = 'band-planner:erste-schritte-ausgeblendet';
+const CHECKLIST_KEY = localKey('erste-schritte-ausgeblendet');
 
 interface ChecklistStep {
   done: boolean;

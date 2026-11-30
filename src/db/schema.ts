@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import { arrayBufferToBase64, base64ToArrayBuffer, looksLikePdf, UserFacingError } from '../lib/files';
 import { isValidDuration } from '../lib/time';
 import { EXAMPLE_BAND_DATA, EXAMPLE_PERSONAL_NOTES } from './seedData';
+import { STORAGE_ID } from '../lib/storage';
 
 // ---------------------------------------------------------------------------
 // Tabellen
@@ -223,7 +224,7 @@ class BandDatabase extends Dexie {
   meta!: Table<MetaEntry, MetaKey>;
 
   constructor() {
-    super('band-planner');
+    super(STORAGE_ID);
     this.version(1).stores({
       songs: 'id, title',
       setlists: 'id, name',

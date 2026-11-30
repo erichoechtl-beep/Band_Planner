@@ -9,6 +9,7 @@
     "dev:brothr": "vite --mode brothr",
     "build": "tsc --noEmit && vite build",
     "build:brothr": "tsc --noEmit && vite build --mode brothr",
+    "build:pages": "npm run build:brothr && vite build --outDir dist/app",
     "preview": "vite preview",
     "test": "vitest run"
   },

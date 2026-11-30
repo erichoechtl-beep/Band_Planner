@@ -106,7 +106,12 @@ npm run build:brothr
 
 baut die App und legt `band-data.json` daneben. Jedes Gerät lädt dann neue Stände automatisch von dort. `npm run build` (ohne Instanz) baut die leere Produktversion und liefert nie Band-Daten aus. Für eine weitere Band: Ordner `instances/<name>/` mit ihrer `band-data.json` anlegen und `vite build --mode <name>` verwenden. `npm run dev:brothr` startet die Entwicklung mit den BROTHR-Daten.
 
-Dieses Repository veröffentlicht auf GitHub Pages die Instanz **brothr** (siehe `.github/workflows/deploy.yml`).
+Dieses Repository veröffentlicht auf GitHub Pages (`npm run build:pages`, siehe `.github/workflows/deploy.yml`):
+
+- **https://erichoechtl-beep.github.io/Band_Planner/**: die Instanz **brothr**
+- **https://erichoechtl-beep.github.io/Band_Planner/app/**: die leere Produktversion für neue Bands
+
+Beide liegen auf derselben Domain. Damit sie sich auf einem Gerät nicht gegenseitig die Daten zeigen, hat jede Version ihren eigenen Gerätespeicher (`src/lib/storage.ts`, Name aus `vite.config.ts`). Die BROTHR-Instanz behält den ursprünglichen Namen `band-planner`, damit die vorhandenen Geräte ihre Notizen behalten.
 
 Ohne eigene Instanz kann eine Band den automatischen Abgleich unter **Band & Sync → Steckbrief bearbeiten → Automatischer Abgleich** einrichten: Adresse der `band-data.json` (muss CORS erlauben, z. B. `raw.githubusercontent.com`) und optional die Seite zum Hochladen.
 

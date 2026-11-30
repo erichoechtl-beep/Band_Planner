@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { db } from '../db/schema';
 import { downloadBlob } from '../lib/files';
 import { Button, IconButton, Modal } from './ui';
+import { localKey } from '../lib/storage';
 
 type PdfEngine = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 
@@ -26,7 +27,7 @@ function loadPdfEngine(): Promise<PdfEngine> {
 
 export const ZOOM_STEPS = [1, 1.25, 1.5, 2, 3];
 /** Merkt sich, ob Leadsheets im Vollbild geöffnet werden sollen (pro Gerät). */
-const FULLSCREEN_KEY = 'band-planner:pdf-vollbild';
+const FULLSCREEN_KEY = localKey('pdf-vollbild');
 /** Im Vollbild blenden sich die Bedienelemente nach dieser Zeit ohne Berührung aus. */
 const CONTROLS_HIDE_MS = 3000;
 

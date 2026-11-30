@@ -30,10 +30,16 @@ function bandInstance(dataFile: string | null): Plugin {
   };
 }
 
+/** Instanzen, die schon vor der Trennung im Einsatz waren, behalten ihren Speichernamen. */
+const LEGACY_STORAGE_IDS: Record<string, string> = { brothr: 'band-planner' };
+
 export default defineConfig(({ mode }) => {
   const instanceFile = join(process.cwd(), 'instances', mode, 'band-data.json');
   const dataFile = mode !== 'development' && mode !== 'production' && existsSync(instanceFile) ? instanceFile : null;
   if (mode !== 'development' && mode !== 'production' && !dataFile) throw new Error(`Instanz „${mode}“ nicht gefunden: ${instanceFile}`);
+  // Eigener Gerätespeicher je Version, damit sich Versionen auf derselben Domain nicht die Daten teilen.
+  // BROTHR behält den ursprünglichen Namen, sonst wären die Notizen auf den vorhandenen Geräten weg.
+  const storageId = dataFile ? (LEGACY_STORAGE_IDS[mode] ?? `band-planner-${mode}`) : 'band-planner-app';
 
   return {
     // Relative Pfade: Die App läuft in jedem GitHub-Pages-Unterordner (z. B. /band-app/).
@@ -41,6 +47,7 @@ export default defineConfig(({ mode }) => {
     define: {
       // Eigene Instanz: Band-Stand liegt neben der App. Produktversion: Quelle trägt die Band selbst ein.
       __DEFAULT_SYNC_URL__: JSON.stringify(dataFile ? './band-data.json' : ''),
+      __STORAGE_ID__: JSON.stringify(storageId),
     },
     plugins: [
       react(),
@@ -77,6 +84,9 @@ export default defineConfig(({ mode }) => {
           globIgnores: ['band-data.json'],
           maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
           navigateFallback: 'index.html',
+          // Neben einer Instanz liegt die Produktversion im Unterordner app/ mit eigenem Service Worker;
+          // deren Seiten darf die Instanz nicht mit ihrer eigenen index.html beantworten.
+          navigateFallbackDenylist: dataFile ? [new RegExp('/app(/|$)')] : [],
           clientsClaim: true,
           skipWaiting: true,
           cleanupOutdatedCaches: true,
